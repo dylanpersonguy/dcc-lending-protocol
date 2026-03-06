@@ -26,8 +26,15 @@ async function main(): Promise<void> {
     'Starting DCC Indexer Service',
   );
 
-  // Initial sync — read full contract state
-  await initialSync(db, config);
+  // Initial sync — read full contract state (non-fatal on failure)
+  try {
+    await initialSync(db, config);
+  } catch (err) {
+    logger.warn(
+      { error: err instanceof Error ? err.message : String(err) },
+      'Initial sync failed — starting API with existing DB state',
+    );
+  }
 
   // Start API server
   const api = await buildApi(db, config);

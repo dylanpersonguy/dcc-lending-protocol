@@ -5,17 +5,21 @@
 import React from 'react';
 
 export function Spinner({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
-  const sizeClass = {
-    sm: 'w-4 h-4',
-    md: 'w-8 h-8',
-    lg: 'w-12 h-12',
-  }[size];
+  const px = { sm: 16, md: 32, lg: 48 }[size];
 
   return (
     <div className="flex items-center justify-center">
       <div
-        className={`${sizeClass} border-2 border-slate-600 border-t-dcc-500 rounded-full animate-spin`}
+        style={{
+          width: px,
+          height: px,
+          border: '2px solid rgba(255,255,255,0.06)',
+          borderTopColor: '#7c5cfc',
+          borderRadius: '50%',
+          animation: 'spin 700ms linear infinite',
+        }}
       />
+      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );
 }

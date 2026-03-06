@@ -17,6 +17,16 @@ const EVENT_TYPES = [
   'accrual',
 ] as const;
 
+const EVENT_BADGE: Record<string, string> = {
+  deposit: 'badge-green',
+  withdraw: 'badge-yellow',
+  borrow: 'badge-purple',
+  repay: 'badge-blue',
+  liquidation: 'badge-red',
+  price_update: 'badge-blue',
+  accrual: 'badge-purple',
+};
+
 export function EventsPage() {
   const [eventType, setEventType] = useState<string>('all');
   const [page, setPage] = useState(1);
@@ -26,14 +36,14 @@ export function EventsPage() {
   });
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Events</h1>
-        <p className="text-slate-400 mt-1">Protocol event history</p>
+    <div className="space-y-8">
+      <div className="animate-fade-in-up">
+        <h1 className="text-4xl sm:text-5xl font-bold gradient-text">Events</h1>
+        <p className="text-sm mt-2" style={{ color: 'rgba(255,255,255,0.5)' }}>Protocol event history</p>
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 animate-fade-in-up-2">
         {EVENT_TYPES.map((type) => (
           <button
             key={type}
@@ -41,11 +51,11 @@ export function EventsPage() {
               setEventType(type);
               setPage(1);
             }}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-              eventType === type
-                ? 'bg-dcc-600 text-white'
-                : 'bg-surface-light text-slate-400 hover:text-white'
-            }`}
+            style={eventType === type
+              ? { background: 'rgba(124,92,252,0.2)', border: '1px solid rgba(124,92,252,0.4)', color: '#a78bfa' }
+              : { background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.5)' }
+            }
+            className="px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all hover:text-white"
           >
             {type}
           </button>
@@ -55,47 +65,42 @@ export function EventsPage() {
       {/* Events Table */}
       {isLoading && <PageLoader />}
       {error && (
-        <div className="card text-center py-8">
-          <p className="text-accent-red">Error loading events</p>
+        <div className="card text-center py-16">
+          <p style={{ color: '#f87171' }}>Error loading events</p>
         </div>
       )}
 
       {data && (
         <>
-          <div className="card overflow-x-auto">
+          <div className="card animate-fade-in-up-3" style={{ padding: 0, overflow: 'hidden' }}>
             <table className="w-full text-left">
               <thead>
-                <tr className="border-b border-slate-700">
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400">Type</th>
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400">Market</th>
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400">User</th>
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400 text-right">
-                    Amount
-                  </th>
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400">Tx</th>
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400">Block</th>
+                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                  <th className="table-header">Type</th>
+                  <th className="table-header">Market</th>
+                  <th className="table-header">User</th>
+                  <th className="table-header text-right">Amount</th>
+                  <th className="table-header">Tx</th>
+                  <th className="table-header">Block</th>
                 </tr>
               </thead>
               <tbody>
                 {data.data.map((evt) => (
-                  <tr
-                    key={evt.id}
-                    className="border-b border-slate-800 hover:bg-surface-light/50 transition-colors"
-                  >
+                  <tr key={evt.id} className="table-row">
                     <td className="py-3 px-4">
-                      <span className="badge-blue">{evt.eventType}</span>
+                      <span className={EVENT_BADGE[evt.eventType] ?? 'badge-blue'}>{evt.eventType}</span>
                     </td>
-                    <td className="py-3 px-4 text-sm text-white">{evt.marketId}</td>
-                    <td className="py-3 px-4 font-mono text-sm text-slate-300">
-                      {evt.userAddress.slice(0, 8)}...
+                    <td className="py-3 px-4 text-sm text-white font-medium">{evt.marketId}</td>
+                    <td className="py-3 px-4 font-mono text-sm" style={{ color: 'rgba(255,255,255,0.6)' }}>
+                      {evt.userAddress.slice(0, 8)}…
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-sm text-white">
                       {evt.amount}
                     </td>
-                    <td className="py-3 px-4 font-mono text-sm text-slate-400">
-                      {evt.txId.slice(0, 8)}...
+                    <td className="py-3 px-4 font-mono text-sm" style={{ color: 'rgba(255,255,255,0.35)' }}>
+                      {evt.txId.slice(0, 8)}…
                     </td>
-                    <td className="py-3 px-4 text-sm text-slate-400">{evt.blockHeight}</td>
+                    <td className="py-3 px-4 text-sm" style={{ color: 'rgba(255,255,255,0.35)' }}>{evt.blockHeight}</td>
                   </tr>
                 ))}
               </tbody>
@@ -103,8 +108,8 @@ export function EventsPage() {
           </div>
 
           {/* Pagination */}
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-400">
+          <div className="flex items-center justify-between animate-fade-in-up-4">
+            <p className="text-sm" style={{ color: 'rgba(255,255,255,0.4)' }}>
               Showing {data.data.length} of {data.total} events
             </p>
             <div className="flex gap-2">

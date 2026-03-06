@@ -32,58 +32,99 @@ export function MarketDetail({ market }: MarketDetailProps) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-white">{market.id}</h1>
-          <p className="text-slate-400 mt-1">
-            Collateral: {market.collateralAsset} &middot; Borrow: {market.borrowAsset}
-          </p>
+      <div className="flex items-center justify-between animate-fade-in-up">
+        <div className="flex items-center gap-4">
+          <div
+            className="icon-box"
+            style={{
+              background: 'rgba(124, 92, 252, 0.15)',
+              width: 48, height: 48, fontSize: '1.5rem',
+            }}
+          >
+            🏦
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-white">{market.id}</h1>
+            <p className="text-sm" style={{ color: 'rgba(255,255,255,0.4)' }}>
+              Collateral: {market.collateralAsset.slice(0, 12)}… &middot; Borrow: {market.borrowAsset.slice(0, 12)}…
+            </p>
+          </div>
         </div>
         {market.paused ? (
-          <span className="badge-red text-base px-3 py-1">Paused</span>
+          <span className="badge-red text-sm px-4 py-1.5"><span className="badge-dot badge-dot-red" />Paused</span>
         ) : (
-          <span className="badge-green text-base px-3 py-1">Active</span>
+          <span className="badge-green text-sm px-4 py-1.5"><span className="badge-dot badge-dot-green" />Active</span>
         )}
+      </div>
+
+      {/* Utilization bar */}
+      <div className="card animate-fade-in-up-1">
+        <div className="flex items-center justify-between mb-2">
+          <span className="stat-label">Utilization Rate</span>
+          <span className="text-sm font-bold gradient-text">{(utilization / 100).toFixed(1)}%</span>
+        </div>
+        <div className="util-bar">
+          <div className="util-bar-fill" style={{ width: `${Math.min(utilization / 100, 100)}%` }} />
+        </div>
       </div>
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Total Supplied"
-          value={formatBignum(market.totalSupplied, market.collateralDecimals)}
-        />
-        <StatCard
-          label="Total Borrowed"
-          value={formatBignum(market.totalBorrowed, market.borrowDecimals)}
-        />
-        <StatCard label="Total Reserves" value={formatBignum(market.totalReserves, market.borrowDecimals)} />
-        <StatCard label="Utilization" value={formatBps(utilization)} />
+        <div className="animate-fade-in-up-1">
+          <StatCard
+            label="Total Supplied"
+            value={formatBignum(market.totalSupplied, market.collateralDecimals)}
+            icon="🏦"
+          />
+        </div>
+        <div className="animate-fade-in-up-2">
+          <StatCard
+            label="Total Borrowed"
+            value={formatBignum(market.totalBorrowed, market.borrowDecimals)}
+            icon="💰"
+          />
+        </div>
+        <div className="animate-fade-in-up-3">
+          <StatCard
+            label="Total Reserves"
+            value={formatBignum(market.totalReserves, market.borrowDecimals)}
+            icon="🔒"
+          />
+        </div>
+        <div className="animate-fade-in-up-4">
+          <StatCard
+            label="Utilization"
+            value={formatBps(utilization)}
+            icon="📊"
+          />
+        </div>
       </div>
 
       {/* Risk Parameters */}
-      <div className="card">
-        <h2 className="text-lg font-semibold text-white mb-4">Risk Parameters</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-          <div>
-            <p className="stat-label">Collateral Factor</p>
-            <p className="text-white font-semibold">{formatBps(market.collateralFactorBps)}</p>
-          </div>
-          <div>
-            <p className="stat-label">Liq. Threshold</p>
-            <p className="text-white font-semibold">{formatBps(market.liquidationThresholdBps)}</p>
-          </div>
-          <div>
-            <p className="stat-label">Liq. Bonus</p>
-            <p className="text-white font-semibold">{formatBps(market.liquidationBonusBps)}</p>
-          </div>
-          <div>
-            <p className="stat-label">Close Factor</p>
-            <p className="text-white font-semibold">{formatBps(market.closeFactorBps)}</p>
-          </div>
-          <div>
-            <p className="stat-label">Reserve Factor</p>
-            <p className="text-white font-semibold">{formatBps(market.reserveFactorBps)}</p>
-          </div>
+      <div className="card animate-fade-in-up-3" style={{ overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute',
+            top: 0, left: 0, right: 0,
+            height: '3px',
+            borderRadius: '16px 16px 0 0',
+            background: 'linear-gradient(90deg, #7c5cfc, #6d9fff, #5cefd6)',
+          }}
+        />
+        <h2 className="text-lg font-semibold text-white mb-5">Risk Parameters</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6">
+          {[
+            { label: 'Collateral Factor', value: formatBps(market.collateralFactorBps) },
+            { label: 'Liq. Threshold', value: formatBps(market.liquidationThresholdBps) },
+            { label: 'Liq. Bonus', value: formatBps(market.liquidationBonusBps) },
+            { label: 'Close Factor', value: formatBps(market.closeFactorBps) },
+            { label: 'Reserve Factor', value: formatBps(market.reserveFactorBps) },
+          ].map((param) => (
+            <div key={param.label}>
+              <p className="stat-label mb-1">{param.label}</p>
+              <p className="stat-value-sm">{param.value}</p>
+            </div>
+          ))}
         </div>
       </div>
     </div>

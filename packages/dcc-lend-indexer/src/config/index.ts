@@ -24,7 +24,7 @@ export const IndexerConfigSchema = z.object({
   pollIntervalMs: z.number().int().positive().default(5000),
 
   /** Block height to start indexing from (0 = latest) */
-  startBlock: z.number().int().nonneg().default(0),
+  startBlock: z.number().int().nonnegative().default(0),
 
   /** API server port */
   apiPort: z.number().int().positive().default(3100),

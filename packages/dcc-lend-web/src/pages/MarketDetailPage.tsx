@@ -9,6 +9,15 @@ import { MarketDetail } from '../components/market/MarketDetail.js';
 import { PositionTable } from '../components/position/PositionTable.js';
 import { PageLoader } from '../components/common/Spinner.js';
 
+const EVENT_BADGE: Record<string, string> = {
+  deposit: 'badge-green',
+  withdraw: 'badge-yellow',
+  borrow: 'badge-purple',
+  repay: 'badge-blue',
+  liquidation: 'badge-red',
+  price_update: 'badge-blue',
+};
+
 export function MarketDetailPage() {
   const { marketId } = useParams<{ marketId: string }>();
   const { data: market, isLoading: marketLoading } = useMarket(marketId ?? '');
@@ -18,9 +27,9 @@ export function MarketDetailPage() {
   if (marketLoading) return <PageLoader />;
   if (!market) {
     return (
-      <div className="card text-center py-12">
-        <p className="text-slate-400">Market not found</p>
-        <Link to="/markets" className="text-dcc-400 mt-2 inline-block">
+      <div className="card text-center py-16">
+        <p style={{ color: 'rgba(255,255,255,0.4)' }}>Market not found</p>
+        <Link to="/markets" className="mt-3 inline-block text-sm" style={{ color: '#a78bfa' }}>
           &larr; Back to markets
         </Link>
       </div>
@@ -30,71 +39,62 @@ export function MarketDetailPage() {
   return (
     <div className="space-y-8">
       {/* Breadcrumb */}
-      <nav className="text-sm text-slate-400">
-        <Link to="/markets" className="hover:text-white transition-colors">
-          Markets
-        </Link>
+      <nav className="text-sm animate-fade-in-up" style={{ color: 'rgba(255,255,255,0.4)' }}>
+        <Link to="/markets" className="hover:text-white transition-colors">Markets</Link>
         <span className="mx-2">/</span>
-        <span className="text-white">{marketId}</span>
+        <span className="text-white font-medium">{marketId}</span>
       </nav>
 
       {/* Market Detail */}
       <MarketDetail market={market} />
 
       {/* Positions */}
-      <div>
+      <div className="animate-fade-in-up-4">
         <h2 className="text-xl font-semibold text-white mb-4">Positions</h2>
         <PositionTable
           positions={positionsData?.data ?? []}
           decimals={market.collateralDecimals}
         />
         {positionsData && positionsData.total > positionsData.pageSize && (
-          <p className="text-sm text-slate-400 mt-2">
+          <p className="text-xs mt-3" style={{ color: 'rgba(255,255,255,0.35)' }}>
             Showing {positionsData.data.length} of {positionsData.total} positions
           </p>
         )}
       </div>
 
       {/* Recent Events */}
-      <div>
+      <div className="animate-fade-in-up-5">
         <h2 className="text-xl font-semibold text-white mb-4">Recent Events</h2>
         {eventsData && eventsData.data.length > 0 ? (
-          <div className="card overflow-x-auto">
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <table className="w-full text-left">
               <thead>
-                <tr className="border-b border-slate-700">
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400">Type</th>
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400">User</th>
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400 text-right">
-                    Amount
-                  </th>
-                  <th className="py-3 px-4 text-sm font-medium text-slate-400">Block</th>
+                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                  <th className="table-header">Type</th>
+                  <th className="table-header">User</th>
+                  <th className="table-header text-right">Amount</th>
+                  <th className="table-header">Block</th>
                 </tr>
               </thead>
               <tbody>
                 {eventsData.data.slice(0, 10).map((evt) => (
-                  <tr
-                    key={evt.id}
-                    className="border-b border-slate-800 hover:bg-surface-light/50"
-                  >
+                  <tr key={evt.id} className="table-row">
                     <td className="py-3 px-4">
-                      <span className="badge-blue">{evt.eventType}</span>
+                      <span className={EVENT_BADGE[evt.eventType] ?? 'badge-blue'}>{evt.eventType}</span>
                     </td>
-                    <td className="py-3 px-4 font-mono text-sm text-slate-300">
-                      {evt.userAddress.slice(0, 8)}...
+                    <td className="py-3 px-4 font-mono text-sm" style={{ color: 'rgba(255,255,255,0.6)' }}>
+                      {evt.userAddress.slice(0, 8)}…
                     </td>
-                    <td className="py-3 px-4 text-right font-mono text-sm text-white">
-                      {evt.amount}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-slate-400">{evt.blockHeight}</td>
+                    <td className="py-3 px-4 text-right font-mono text-sm text-white">{evt.amount}</td>
+                    <td className="py-3 px-4 text-sm" style={{ color: 'rgba(255,255,255,0.35)' }}>{evt.blockHeight}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <div className="card text-center py-8">
-            <p className="text-slate-400">No events yet</p>
+          <div className="card text-center py-12">
+            <p style={{ color: 'rgba(255,255,255,0.4)' }}>No events yet</p>
           </div>
         )}
       </div>
