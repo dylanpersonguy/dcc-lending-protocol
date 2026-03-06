@@ -29,10 +29,13 @@ export function DashboardPage() {
     <div className="space-y-10">
       {/* Hero */}
       <div className="animate-fade-in-up">
-        <h1 className="text-4xl sm:text-5xl font-bold gradient-text leading-tight">
-          Dashboard
-        </h1>
-        <p className="text-sm mt-2" style={{ color: 'rgba(255,255,255,0.5)' }}>
+        <div className="flex items-end gap-4 mb-1">
+          <h1 className="text-4xl sm:text-5xl font-bold gradient-text-animated leading-tight tracking-tight">
+            Dashboard
+          </h1>
+          <span className="badge-green mb-2"><span className="badge-dot badge-dot-green" />Live</span>
+        </div>
+        <p className="text-sm" style={{ color: 'rgba(255,255,255,0.4)' }}>
           Real-time overview of the DCC Lending Protocol
         </p>
       </div>
@@ -55,18 +58,11 @@ export function DashboardPage() {
 
       {/* Oracle Prices */}
       {prices && prices.length > 0 && (
-        <div className="card animate-fade-in-up-2" style={{ overflow: 'hidden' }}>
-          <div
-            style={{
-              position: 'absolute',
-              top: 0, left: 0, right: 0,
-              height: '3px',
-              borderRadius: '16px 16px 0 0',
-              background: 'linear-gradient(90deg, #7c5cfc, #6d9fff, #5cefd6)',
-            }}
-          />
-          <h2 className="text-lg font-semibold text-white mb-4">📈 Oracle Price Feeds</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="card card-accent animate-fade-in-up-2" style={{ overflow: 'hidden' }}>
+          <div className="section-header">
+            <h2 className="text-lg font-semibold text-white">Oracle Price Feeds</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
             {prices.map((p) => {
               const priceVal = (Number(p.price) / 10 ** p.decimals).toFixed(2);
               const name = p.assetId.includes('DCC') ? 'DCC' :
@@ -77,14 +73,18 @@ export function DashboardPage() {
               return (
                 <div
                   key={p.assetId}
-                  className="flex items-center justify-between p-3 rounded-xl"
-                  style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}
+                  className="flex items-center justify-between p-3.5 rounded-2xl group transition-all duration-300 hover:scale-[1.02]"
+                  style={{
+                    background: 'rgba(255,255,255,0.02)',
+                    border: '1px solid rgba(255,255,255,0.04)',
+                  }}
                 >
                   <div className="flex items-center gap-3">
                     <div
-                      className="icon-box"
+                      className="icon-box group-hover:scale-110"
                       style={{
-                        background: 'rgba(124, 92, 252, 0.12)',
+                        background: 'rgba(124, 92, 252, 0.08)',
+                        border: '1px solid rgba(124, 92, 252, 0.08)',
                         width: 36, height: 36, fontSize: '0.875rem',
                       }}
                     >
@@ -102,16 +102,25 @@ export function DashboardPage() {
 
       {/* Demo Mode Notice */}
       <div
-        className="animate-fade-in-up-3 rounded-xl p-4 flex items-start gap-3"
+        className="animate-fade-in-up-3 rounded-2xl p-4 flex items-start gap-3 transition-all duration-300"
         style={{
-          background: 'rgba(59, 130, 246, 0.1)',
-          border: '1px solid rgba(59, 130, 246, 0.2)',
+          background: 'rgba(59, 130, 246, 0.06)',
+          border: '1px solid rgba(59, 130, 246, 0.12)',
         }}
       >
-        <span className="text-lg mt-0.5">⏳</span>
+        <div
+          className="icon-box flex-shrink-0"
+          style={{
+            width: 32, height: 32, fontSize: '0.8rem',
+            background: 'rgba(59, 130, 246, 0.1)',
+            borderRadius: 10,
+          }}
+        >
+          ⏳
+        </div>
         <div>
           <p className="text-sm font-semibold" style={{ color: '#93c5fd' }}>Demo Mode</p>
-          <p className="text-xs mt-0.5" style={{ color: 'rgba(147, 197, 253, 0.7)' }}>
+          <p className="text-xs mt-0.5" style={{ color: 'rgba(147, 197, 253, 0.6)' }}>
             Running with seeded data. Connect to a DecentralChain node for live protocol data.
           </p>
         </div>
@@ -120,13 +129,15 @@ export function DashboardPage() {
       {/* Markets Grid */}
       <div>
         <div className="flex items-center justify-between mb-5">
-          <h2 className="text-xl font-semibold text-white">Markets</h2>
+          <div className="section-header" style={{ marginBottom: 0 }}>
+            <h2 className="text-xl font-semibold text-white">Markets</h2>
+          </div>
           <Link
             to="/markets"
-            className="text-sm font-medium transition-colors"
-            style={{ color: '#a78bfa' }}
+            className="text-sm font-medium transition-all duration-300 hover:translate-x-0.5"
+            style={{ color: 'rgba(167, 139, 250, 0.7)' }}
             onMouseEnter={(e) => (e.currentTarget.style.color = '#c4b5fd')}
-            onMouseLeave={(e) => (e.currentTarget.style.color = '#a78bfa')}
+            onMouseLeave={(e) => (e.currentTarget.style.color = 'rgba(167, 139, 250, 0.7)')}
           >
             View all →
           </Link>
@@ -135,8 +146,8 @@ export function DashboardPage() {
           {markets?.slice(0, 6).map((m, i) => <MarketCard key={m.id} market={m} index={i} />)}
         </div>
         {(!markets || markets.length === 0) && (
-          <div className="card text-center py-16">
-            <p style={{ color: 'rgba(255,255,255,0.4)' }}>No markets found. Make sure the indexer is running.</p>
+          <div className="card empty-state">
+            <p>No markets found. Make sure the indexer is running.</p>
           </div>
         )}
       </div>

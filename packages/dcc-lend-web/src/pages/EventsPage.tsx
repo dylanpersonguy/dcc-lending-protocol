@@ -38,8 +38,8 @@ export function EventsPage() {
   return (
     <div className="space-y-8">
       <div className="animate-fade-in-up">
-        <h1 className="text-4xl sm:text-5xl font-bold gradient-text">Events</h1>
-        <p className="text-sm mt-2" style={{ color: 'rgba(255,255,255,0.5)' }}>Protocol event history</p>
+        <h1 className="text-4xl sm:text-5xl font-bold gradient-text-animated tracking-tight">Events</h1>
+        <p className="text-sm mt-2" style={{ color: 'rgba(255,255,255,0.4)' }}>Protocol event history</p>
       </div>
 
       {/* Filters */}
@@ -51,11 +51,7 @@ export function EventsPage() {
               setEventType(type);
               setPage(1);
             }}
-            style={eventType === type
-              ? { background: 'rgba(124,92,252,0.2)', border: '1px solid rgba(124,92,252,0.4)', color: '#a78bfa' }
-              : { background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.5)' }
-            }
-            className="px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all hover:text-white"
+            className={eventType === type ? 'filter-pill filter-pill-active' : 'filter-pill'}
           >
             {type}
           </button>
@@ -65,17 +61,17 @@ export function EventsPage() {
       {/* Events Table */}
       {isLoading && <PageLoader />}
       {error && (
-        <div className="card text-center py-16">
+        <div className="card empty-state">
           <p style={{ color: '#f87171' }}>Error loading events</p>
         </div>
       )}
 
       {data && (
         <>
-          <div className="card animate-fade-in-up-3" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="card animate-fade-in-scale" style={{ padding: 0, overflow: 'hidden' }}>
             <table className="w-full text-left">
               <thead>
-                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                   <th className="table-header">Type</th>
                   <th className="table-header">Market</th>
                   <th className="table-header">User</th>
@@ -85,22 +81,22 @@ export function EventsPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.data.map((evt) => (
-                  <tr key={evt.id} className="table-row">
-                    <td className="py-3 px-4">
+                {data.data.map((evt, i) => (
+                  <tr key={evt.id} className="table-row" style={{ animationDelay: `${i * 20}ms` }}>
+                    <td className="py-3.5 px-5">
                       <span className={EVENT_BADGE[evt.eventType] ?? 'badge-blue'}>{evt.eventType}</span>
                     </td>
-                    <td className="py-3 px-4 text-sm text-white font-medium">{evt.marketId}</td>
-                    <td className="py-3 px-4 font-mono text-sm" style={{ color: 'rgba(255,255,255,0.6)' }}>
+                    <td className="py-3.5 px-5 text-sm text-white font-medium">{evt.marketId}</td>
+                    <td className="py-3.5 px-5 font-mono text-sm" style={{ color: 'rgba(255,255,255,0.5)' }}>
                       {evt.userAddress.slice(0, 8)}…
                     </td>
-                    <td className="py-3 px-4 text-right font-mono text-sm text-white">
+                    <td className="py-3.5 px-5 text-right font-mono text-sm text-white">
                       {evt.amount}
                     </td>
-                    <td className="py-3 px-4 font-mono text-sm" style={{ color: 'rgba(255,255,255,0.35)' }}>
+                    <td className="py-3.5 px-5 font-mono text-sm" style={{ color: 'rgba(255,255,255,0.3)' }}>
                       {evt.txId.slice(0, 8)}…
                     </td>
-                    <td className="py-3 px-4 text-sm" style={{ color: 'rgba(255,255,255,0.35)' }}>{evt.blockHeight}</td>
+                    <td className="py-3.5 px-5 text-sm" style={{ color: 'rgba(255,255,255,0.3)' }}>{evt.blockHeight}</td>
                   </tr>
                 ))}
               </tbody>
@@ -109,23 +105,26 @@ export function EventsPage() {
 
           {/* Pagination */}
           <div className="flex items-center justify-between animate-fade-in-up-4">
-            <p className="text-sm" style={{ color: 'rgba(255,255,255,0.4)' }}>
+            <p className="text-sm" style={{ color: 'rgba(255,255,255,0.35)' }}>
               Showing {data.data.length} of {data.total} events
             </p>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-3">
               <button
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={page === 1}
                 className="btn-secondary text-sm"
               >
-                Previous
+                ← Previous
               </button>
+              <span className="text-sm font-mono px-3 py-1 rounded-lg" style={{ background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.5)' }}>
+                {page}
+              </span>
               <button
                 onClick={() => setPage((p) => p + 1)}
                 disabled={!data.hasMore}
                 className="btn-secondary text-sm"
               >
-                Next
+                Next →
               </button>
             </div>
           </div>

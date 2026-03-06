@@ -37,16 +37,20 @@ export function MarketDetail({ market }: MarketDetailProps) {
           <div
             className="icon-box"
             style={{
-              background: 'rgba(124, 92, 252, 0.15)',
-              width: 48, height: 48, fontSize: '1.5rem',
+              background: 'rgba(124, 92, 252, 0.1)',
+              border: '1px solid rgba(124, 92, 252, 0.15)',
+              width: 52, height: 52, fontSize: '1.5rem',
+              borderRadius: 16,
             }}
           >
             🏦
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-white">{market.id}</h1>
-            <p className="text-sm" style={{ color: 'rgba(255,255,255,0.4)' }}>
-              Collateral: {market.collateralAsset.slice(0, 12)}… &middot; Borrow: {market.borrowAsset.slice(0, 12)}…
+            <h1 className="text-2xl font-bold text-white tracking-tight">{market.id}</h1>
+            <p className="text-sm mt-0.5" style={{ color: 'rgba(255,255,255,0.35)' }}>
+              <span className="font-mono text-xs">{market.collateralAsset.slice(0, 12)}…</span>
+              <span className="mx-2" style={{ color: 'rgba(255,255,255,0.15)' }}>/</span>
+              <span className="font-mono text-xs">{market.borrowAsset.slice(0, 12)}…</span>
             </p>
           </div>
         </div>
@@ -58,13 +62,17 @@ export function MarketDetail({ market }: MarketDetailProps) {
       </div>
 
       {/* Utilization bar */}
-      <div className="card animate-fade-in-up-1">
-        <div className="flex items-center justify-between mb-2">
+      <div className="card card-elevated animate-fade-in-up-1">
+        <div className="flex items-center justify-between mb-3">
           <span className="stat-label">Utilization Rate</span>
-          <span className="text-sm font-bold gradient-text">{(utilization / 100).toFixed(1)}%</span>
+          <span className="text-lg font-bold gradient-text font-mono">{(utilization / 100).toFixed(1)}%</span>
         </div>
-        <div className="util-bar">
+        <div className="util-bar" style={{ height: 8 }}>
           <div className="util-bar-fill" style={{ width: `${Math.min(utilization / 100, 100)}%` }} />
+        </div>
+        <div className="flex justify-between mt-2">
+          <span className="text-xs" style={{ color: 'rgba(255,255,255,0.2)' }}>0%</span>
+          <span className="text-xs" style={{ color: 'rgba(255,255,255,0.2)' }}>100%</span>
         </div>
       </div>
 
@@ -101,18 +109,11 @@ export function MarketDetail({ market }: MarketDetailProps) {
       </div>
 
       {/* Risk Parameters */}
-      <div className="card animate-fade-in-up-3" style={{ overflow: 'hidden' }}>
-        <div
-          style={{
-            position: 'absolute',
-            top: 0, left: 0, right: 0,
-            height: '3px',
-            borderRadius: '16px 16px 0 0',
-            background: 'linear-gradient(90deg, #7c5cfc, #6d9fff, #5cefd6)',
-          }}
-        />
-        <h2 className="text-lg font-semibold text-white mb-5">Risk Parameters</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6">
+      <div className="card card-accent animate-fade-in-up-3" style={{ overflow: 'hidden' }}>
+        <div className="section-header">
+          <h2 className="text-lg font-semibold text-white">Risk Parameters</h2>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6 mt-4">
           {[
             { label: 'Collateral Factor', value: formatBps(market.collateralFactorBps) },
             { label: 'Liq. Threshold', value: formatBps(market.liquidationThresholdBps) },
@@ -120,8 +121,8 @@ export function MarketDetail({ market }: MarketDetailProps) {
             { label: 'Close Factor', value: formatBps(market.closeFactorBps) },
             { label: 'Reserve Factor', value: formatBps(market.reserveFactorBps) },
           ].map((param) => (
-            <div key={param.label}>
-              <p className="stat-label mb-1">{param.label}</p>
+            <div key={param.label} className="space-y-1.5">
+              <p className="stat-label">{param.label}</p>
               <p className="stat-value-sm">{param.value}</p>
             </div>
           ))}

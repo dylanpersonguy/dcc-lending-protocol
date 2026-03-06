@@ -27,10 +27,10 @@ export function MarketDetailPage() {
   if (marketLoading) return <PageLoader />;
   if (!market) {
     return (
-      <div className="card text-center py-16">
-        <p style={{ color: 'rgba(255,255,255,0.4)' }}>Market not found</p>
-        <Link to="/markets" className="mt-3 inline-block text-sm" style={{ color: '#a78bfa' }}>
-          &larr; Back to markets
+      <div className="card empty-state">
+        <p>Market not found</p>
+        <Link to="/markets" className="mt-4 inline-block btn-secondary text-sm">
+          ← Back to markets
         </Link>
       </div>
     );
@@ -39,9 +39,9 @@ export function MarketDetailPage() {
   return (
     <div className="space-y-8">
       {/* Breadcrumb */}
-      <nav className="text-sm animate-fade-in-up" style={{ color: 'rgba(255,255,255,0.4)' }}>
-        <Link to="/markets" className="hover:text-white transition-colors">Markets</Link>
-        <span className="mx-2">/</span>
+      <nav className="text-sm animate-fade-in-up flex items-center gap-2" style={{ color: 'rgba(255,255,255,0.3)' }}>
+        <Link to="/markets" className="hover:text-white transition-colors duration-200">Markets</Link>
+        <span style={{ color: 'rgba(255,255,255,0.15)' }}>/</span>
         <span className="text-white font-medium">{marketId}</span>
       </nav>
 
@@ -50,13 +50,15 @@ export function MarketDetailPage() {
 
       {/* Positions */}
       <div className="animate-fade-in-up-4">
-        <h2 className="text-xl font-semibold text-white mb-4">Positions</h2>
+        <div className="section-header">
+          <h2 className="text-xl font-semibold text-white">Positions</h2>
+        </div>
         <PositionTable
           positions={positionsData?.data ?? []}
           decimals={market.collateralDecimals}
         />
         {positionsData && positionsData.total > positionsData.pageSize && (
-          <p className="text-xs mt-3" style={{ color: 'rgba(255,255,255,0.35)' }}>
+          <p className="text-xs mt-3" style={{ color: 'rgba(255,255,255,0.3)' }}>
             Showing {positionsData.data.length} of {positionsData.total} positions
           </p>
         )}
@@ -64,12 +66,14 @@ export function MarketDetailPage() {
 
       {/* Recent Events */}
       <div className="animate-fade-in-up-5">
-        <h2 className="text-xl font-semibold text-white mb-4">Recent Events</h2>
+        <div className="section-header">
+          <h2 className="text-xl font-semibold text-white">Recent Events</h2>
+        </div>
         {eventsData && eventsData.data.length > 0 ? (
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <table className="w-full text-left">
               <thead>
-                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                   <th className="table-header">Type</th>
                   <th className="table-header">User</th>
                   <th className="table-header text-right">Amount</th>
@@ -79,22 +83,22 @@ export function MarketDetailPage() {
               <tbody>
                 {eventsData.data.slice(0, 10).map((evt) => (
                   <tr key={evt.id} className="table-row">
-                    <td className="py-3 px-4">
+                    <td className="py-3.5 px-5">
                       <span className={EVENT_BADGE[evt.eventType] ?? 'badge-blue'}>{evt.eventType}</span>
                     </td>
-                    <td className="py-3 px-4 font-mono text-sm" style={{ color: 'rgba(255,255,255,0.6)' }}>
+                    <td className="py-3.5 px-5 font-mono text-sm" style={{ color: 'rgba(255,255,255,0.5)' }}>
                       {evt.userAddress.slice(0, 8)}…
                     </td>
-                    <td className="py-3 px-4 text-right font-mono text-sm text-white">{evt.amount}</td>
-                    <td className="py-3 px-4 text-sm" style={{ color: 'rgba(255,255,255,0.35)' }}>{evt.blockHeight}</td>
+                    <td className="py-3.5 px-5 text-right font-mono text-sm text-white">{evt.amount}</td>
+                    <td className="py-3.5 px-5 text-sm" style={{ color: 'rgba(255,255,255,0.3)' }}>{evt.blockHeight}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <div className="card text-center py-12">
-            <p style={{ color: 'rgba(255,255,255,0.4)' }}>No events yet</p>
+          <div className="card empty-state">
+            <p>No events yet</p>
           </div>
         )}
       </div>
