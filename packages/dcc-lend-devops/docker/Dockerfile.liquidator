@@ -1,0 +1,26 @@
+# Dockerfile — Liquidator Bot
+FROM node:20-alpine AS base
+RUN corepack enable && corepack prepare pnpm@9 --activate
+WORKDIR /app
+
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY packages/dcc-lend-config/package.json packages/dcc-lend-config/
+COPY packages/dcc-lend-sdk/package.json packages/dcc-lend-sdk/
+COPY packages/dcc-lend-liquidator/package.json packages/dcc-lend-liquidator/
+RUN pnpm install --frozen-lockfile --prod=false
+
+COPY packages/dcc-lend-config/ packages/dcc-lend-config/
+COPY packages/dcc-lend-sdk/ packages/dcc-lend-sdk/
+COPY packages/dcc-lend-liquidator/ packages/dcc-lend-liquidator/
+COPY tsconfig.json ./
+
+RUN pnpm --filter dcc-lend-config build && \
+    pnpm --filter dcc-lend-sdk build && \
+    pnpm --filter dcc-lend-liquidator build
+
+FROM node:20-alpine AS runtime
+RUN corepack enable && corepack prepare pnpm@9 --activate
+WORKDIR /app
+COPY --from=base /app ./
+ENV NODE_ENV=production
+CMD ["node", "packages/dcc-lend-liquidator/dist/index.js"]

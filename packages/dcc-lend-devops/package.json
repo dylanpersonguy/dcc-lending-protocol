@@ -1,0 +1,12 @@
+{
+  "name": "dcc-lend-devops",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Docker, CI/CD, deployment scripts, and observability configs for DCC Lending Protocol",
+  "scripts": {
+    "docker:build": "docker compose build",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f"
+  }
+}

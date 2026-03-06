@@ -1,0 +1,52 @@
+# GitHub Actions — Deploy Pipeline
+# Triggered on merge to main
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-testnet:
+    name: Deploy to Testnet
+    runs-on: ubuntu-latest
+    environment: testnet
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v3
+        with:
+          version: "9"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r run build
+
+      # Deploy RIDE contract
+      - name: Deploy Contract
+        run: pnpm --filter dcc-lend-core run deploy
+        env:
+          NODE_URL: ${{ vars.NODE_URL }}
+          DEPLOYER_SEED: ${{ secrets.DEPLOYER_SEED }}
+          CHAIN_ID: T
+
+      # Run DB migrations
+      - name: Run Migrations
+        run: pnpm --filter dcc-lend-indexer run db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      # Deploy services via Docker (placeholder)
+      - name: Deploy Services
+        run: |
+          echo "Deploy services to testnet infrastructure"
+          echo "This step would use docker compose or a container orchestrator"

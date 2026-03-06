@@ -1,0 +1,29 @@
+{
+  "name": "dcc-lend-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RIDE smart contracts, contract tests, and math specs for DCC Lending Protocol",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --build",
+    "clean": "rm -rf dist .tsbuildinfo",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:scenarios": "vitest run tests/scenarios",
+    "test:watch": "vitest watch",
+    "lint": "eslint 'src/**/*.ts' 'tests/**/*.ts'",
+    "lint:fix": "eslint --fix 'src/**/*.ts' 'tests/**/*.ts'",
+    "typecheck": "tsc --noEmit",
+    "deploy:testnet": "ts-node scripts/deploy-testnet.ts",
+    "deploy:mainnet": "ts-node scripts/deploy-mainnet.ts"
+  },
+  "dependencies": {
+    "dcc-lend-config": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.4.0",
+    "vitest": "^1.6.0"
+  }
+}

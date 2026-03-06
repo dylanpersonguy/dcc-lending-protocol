@@ -1,0 +1,32 @@
+{
+  "name": "dcc-lend-oracle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Off-chain oracle publisher service for DCC Lending Protocol",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --build",
+    "clean": "rm -rf dist .tsbuildinfo",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "test:unit": "vitest run",
+    "test:watch": "vitest watch",
+    "lint": "eslint 'src/**/*.ts'",
+    "lint:fix": "eslint --fix 'src/**/*.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dcc-lend-sdk": "workspace:*",
+    "dcc-lend-config": "workspace:*",
+    "zod": "^3.22.0",
+    "dotenv": "^16.4.0",
+    "pino": "^8.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.4.0",
+    "vitest": "^1.6.0"
+  }
+}

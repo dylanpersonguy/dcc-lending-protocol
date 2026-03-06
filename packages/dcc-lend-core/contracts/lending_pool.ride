@@ -1,0 +1,988 @@
+{-# STDLIB_VERSION 6 #-}
+{-# CONTENT_TYPE DAPP #-}
+{-# SCRIPT_TYPE ACCOUNT #-}
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# DCC Lending Protocol — Lending Pool Contract
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# Single-contract lending pool supporting multiple isolated markets.
+# Each market has one collateral asset and one borrow asset.
+#
+# Operations: deposit, withdraw, borrow, repay, liquidate
+# Admin ops:  addMarket, updateMarketConfig, pause/unpause, role management
+# Oracle:     updatePrice (called by authorized oracle feeder)
+#
+# All math is integer-only with explicit rounding (see ADR-002).
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# ─── Constants ───────────────────────────────────────────────────────────────
+
+let BPS_BASE        = 10000
+let INDEX_PRECISION = 1_000_000_000_000_000_000  # 10^18
+let SECONDS_PER_YEAR = 31_536_000
+let MIN_DUST_AMOUNT = 1000
+let PRICE_PRECISION = 100_000_000               # 10^8, $1.00
+let MAX_HEALTH      = 1_000_000_000             # Effectively infinite (100,000x)
+let VERSION         = 1
+
+# ─── Key Builders ────────────────────────────────────────────────────────────
+# Naming: {section}_{entity}_{identifier}_{field}
+
+# Global config
+func keyAdmin()        = "global_config_admin"
+func keyPendingAdmin() = "global_config_pendingAdmin"
+func keyGuardian()     = "global_config_guardian"
+func keyPausedAll()    = "global_config_pausedAll"
+func keyVersion()      = "global_config_version"
+
+# Market config
+func keyMarketCollateralAsset(mId: String) = "market_config_" + mId + "_collateralAsset"
+func keyMarketBorrowAsset(mId: String)     = "market_config_" + mId + "_borrowAsset"
+func keyMarketCollateralDecimals(mId: String) = "market_config_" + mId + "_collateralDecimals"
+func keyMarketBorrowDecimals(mId: String)  = "market_config_" + mId + "_borrowDecimals"
+func keyMarketMaxLtv(mId: String)          = "market_config_" + mId + "_maxLtvBps"
+func keyMarketLiqThreshold(mId: String)    = "market_config_" + mId + "_liquidationThresholdBps"
+func keyMarketLiqBonus(mId: String)        = "market_config_" + mId + "_liquidationBonusBps"
+func keyMarketCloseFactor(mId: String)     = "market_config_" + mId + "_closeFactorBps"
+func keyMarketReserveFactor(mId: String)   = "market_config_" + mId + "_reserveFactorBps"
+func keyMarketSupplyCap(mId: String)       = "market_config_" + mId + "_supplyCap"
+func keyMarketBorrowCap(mId: String)       = "market_config_" + mId + "_borrowCap"
+func keyMarketActive(mId: String)          = "market_config_" + mId + "_isActive"
+func keyMarketPaused(mId: String)          = "market_config_" + mId + "_isPaused"
+
+# Interest rate model
+func keyMarketBaseRate(mId: String)        = "market_config_" + mId + "_baseRateBps"
+func keyMarketKink(mId: String)            = "market_config_" + mId + "_kinkBps"
+func keyMarketSlope1(mId: String)          = "market_config_" + mId + "_slope1Bps"
+func keyMarketSlope2(mId: String)          = "market_config_" + mId + "_slope2Bps"
+
+# Market state
+func keyTotalSupplied(mId: String)         = "market_state_" + mId + "_totalSupplied"
+func keyTotalBorrowed(mId: String)         = "market_state_" + mId + "_totalBorrowed"
+func keyTotalBorrowShares(mId: String)     = "market_state_" + mId + "_totalBorrowShares"
+func keyBorrowIndex(mId: String)           = "market_state_" + mId + "_borrowIndex"
+func keyLastAccrualTime(mId: String)       = "market_state_" + mId + "_lastAccrualTime"
+func keyTotalReserves(mId: String)         = "market_state_" + mId + "_totalReserves"
+
+# Position keys
+func keyPositionSupplied(mId: String, user: String) = "position_" + mId + "_" + user + "_supplied"
+func keyPositionBorrowShares(mId: String, user: String) = "position_" + mId + "_" + user + "_borrowShares"
+func keyPositionCollateralEnabled(mId: String, user: String) = "position_" + mId + "_" + user + "_collateralEnabled"
+
+# Oracle keys
+func keyOraclePrice(assetId: String)       = "oracle_price_" + assetId
+func keyOracleTimestamp(assetId: String)    = "oracle_timestamp_" + assetId
+func keyOracleFeeder()                     = "oracle_config_feeder"
+func keyOracleMaxStaleness(assetId: String) = "oracle_config_" + assetId + "_maxStaleness"
+
+# ─── Helper: Safe Reads with Defaults ────────────────────────────────────────
+
+func getIntOr(key: String, default: Int) = {
+  match getInteger(this, key) {
+    case v: Int => v
+    case _ => default
+  }
+}
+
+func getStrOr(key: String, default: String) = {
+  match getString(this, key) {
+    case v: String => v
+    case _ => default
+  }
+}
+
+func getBoolOr(key: String, default: Boolean) = {
+  match getBoolean(this, key) {
+    case v: Boolean => v
+    case _ => default
+  }
+}
+
+# ─── Math: Integer Division with Rounding ────────────────────────────────────
+
+# Division rounding DOWN (towards zero)
+func divDown(a: Int, b: Int) = {
+  if (b == 0) then throw("divDown: division by zero")
+  else a / b
+}
+
+# Division rounding UP (away from zero)
+func divUp(a: Int, b: Int) = {
+  if (b == 0) then throw("divUp: division by zero")
+  else if (a == 0) then 0
+  else (a + b - 1) / b
+}
+
+# Multiply then divide, rounding DOWN
+func mulDivDown(a: Int, b: Int, c: Int) = {
+  if (c == 0) then throw("mulDivDown: division by zero")
+  else (a * b) / c
+}
+
+# Multiply then divide, rounding UP
+func mulDivUp(a: Int, b: Int, c: Int) = {
+  if (c == 0) then throw("mulDivUp: division by zero")
+  else if (a == 0 || b == 0) then 0
+  else (a * b + c - 1) / c
+}
+
+# BPS multiplication rounding DOWN
+func bpsMulDown(value: Int, bps: Int) = mulDivDown(value, bps, BPS_BASE)
+
+# BPS multiplication rounding UP
+func bpsMulUp(value: Int, bps: Int) = mulDivUp(value, bps, BPS_BASE)
+
+# ─── Interest Rate Model ─────────────────────────────────────────────────────
+
+# Calculate utilization in BPS
+func calcUtilization(totalSupplied: Int, totalBorrowed: Int) = {
+  if (totalSupplied == 0) then 0
+  else mulDivDown(totalBorrowed, BPS_BASE, totalSupplied)
+}
+
+# Calculate borrow rate per year in BPS (kinked model)
+func calcBorrowRate(mId: String, utilization: Int) = {
+  let baseRate = getIntOr(keyMarketBaseRate(mId), 0)
+  let kink = getIntOr(keyMarketKink(mId), 8000)
+  let slope1 = getIntOr(keyMarketSlope1(mId), 0)
+  let slope2 = getIntOr(keyMarketSlope2(mId), 0)
+
+  if (utilization <= kink) then {
+    baseRate + mulDivDown(utilization, slope1, BPS_BASE)
+  } else {
+    let normalRate = baseRate + mulDivDown(kink, slope1, BPS_BASE)
+    let excessUtil = utilization - kink
+    normalRate + mulDivDown(excessUtil, slope2, BPS_BASE)
+  }
+}
+
+# Accrue interest: update borrow index, total borrowed, and reserves
+# Returns (newBorrowIndex, newTotalBorrowed, newReserves, newLastAccrualTime)
+func accrueInterest(mId: String) = {
+  let currentTime = lastBlock.timestamp / 1000  # Convert ms to seconds
+  let lastAccrual = getIntOr(keyLastAccrualTime(mId), currentTime)
+  let elapsed = currentTime - lastAccrual
+
+  if (elapsed <= 0) then {
+    let bi = getIntOr(keyBorrowIndex(mId), INDEX_PRECISION)
+    let tb = getIntOr(keyTotalBorrowed(mId), 0)
+    let tr = getIntOr(keyTotalReserves(mId), 0)
+    (bi, tb, tr, currentTime)
+  } else {
+    let totalSupplied = getIntOr(keyTotalSupplied(mId), 0)
+    let totalBorrowed = getIntOr(keyTotalBorrowed(mId), 0)
+    let borrowIndex = getIntOr(keyBorrowIndex(mId), INDEX_PRECISION)
+    let reserves = getIntOr(keyTotalReserves(mId), 0)
+
+    if (totalBorrowed == 0) then {
+      (borrowIndex, 0, reserves, currentTime)
+    } else {
+      let utilization = calcUtilization(totalSupplied, totalBorrowed)
+      let annualRate = calcBorrowRate(mId, utilization)
+
+      # accrualFactor = 1 + (annualRate * elapsed / SECONDS_PER_YEAR / BPS_BASE)
+      # In index precision: INDEX_PRECISION + (annualRate * elapsed * INDEX_PRECISION / SECONDS_PER_YEAR / BPS_BASE)
+      let ratePerSecondScaled = mulDivDown(annualRate, INDEX_PRECISION, SECONDS_PER_YEAR * BPS_BASE)
+      let interestFactor = ratePerSecondScaled * elapsed
+
+      # New borrow index (rounded UP — debt never understated)
+      let newBorrowIndex = borrowIndex + mulDivUp(borrowIndex, interestFactor, INDEX_PRECISION)
+
+      # Interest accrued (rounded UP)
+      let interestAccrued = mulDivUp(totalBorrowed, interestFactor, INDEX_PRECISION)
+      let newTotalBorrowed = totalBorrowed + interestAccrued
+
+      # Reserves (rounded DOWN — protocol claims ≤ actual interest)
+      let reserveFactor = getIntOr(keyMarketReserveFactor(mId), 0)
+      let reservesAccrued = bpsMulDown(interestAccrued, reserveFactor)
+      let newReserves = reserves + reservesAccrued
+
+      (newBorrowIndex, newTotalBorrowed, newReserves, currentTime)
+    }
+  }
+}
+
+# ─── Oracle ──────────────────────────────────────────────────────────────────
+
+func getPrice(assetId: String) = {
+  let price = getIntOr(keyOraclePrice(assetId), 0)
+  let ts = getIntOr(keyOracleTimestamp(assetId), 0)
+  let maxStale = getIntOr(keyOracleMaxStaleness(assetId), 300)
+  let currentTime = lastBlock.timestamp / 1000
+
+  if (price <= 0) then throw("Oracle: no price for " + assetId)
+  else if ((currentTime - ts) > maxStale) then throw("Oracle: stale price for " + assetId)
+  else price
+}
+
+# ─── Value Calculations ──────────────────────────────────────────────────────
+
+# Calculate value of an asset amount in price-base units
+func calcValueDown(amount: Int, price: Int, decimals: Int) = {
+  if (amount == 0) then 0
+  else {
+    let factor = pow(10, 0, decimals, 0, 0, DOWN)
+    mulDivDown(amount, price, factor)
+  }
+}
+
+func calcValueUp(amount: Int, price: Int, decimals: Int) = {
+  if (amount == 0) then 0
+  else {
+    let factor = pow(10, 0, decimals, 0, 0, DOWN)
+    mulDivUp(amount, price, factor)
+  }
+}
+
+# ─── Health Factor ───────────────────────────────────────────────────────────
+
+# Calculate current debt from borrow shares
+func calcCurrentDebt(borrowShares: Int, borrowIndex: Int) = {
+  if (borrowShares == 0) then 0
+  else mulDivUp(borrowShares, borrowIndex, INDEX_PRECISION)
+}
+
+# Convert debt amount to borrow shares
+func debtToShares(amount: Int, borrowIndex: Int) = {
+  if (amount == 0) then 0
+  else mulDivDown(amount, INDEX_PRECISION, borrowIndex)
+}
+
+# Calculate health factor: collateralValue * liqThreshold / debtValue
+# Returns value in BPS: 10000 = 1.0
+func calcHealthFactor(
+  supplied: Int,
+  collateralEnabled: Boolean,
+  currentDebt: Int,
+  collateralPrice: Int,
+  borrowPrice: Int,
+  collateralDecimals: Int,
+  borrowDecimals: Int,
+  liqThresholdBps: Int
+) = {
+  if (currentDebt == 0) then MAX_HEALTH
+  else if (supplied == 0 || !collateralEnabled) then 0
+  else {
+    let collValue = calcValueDown(supplied, collateralPrice, collateralDecimals)
+    let debtValue = calcValueUp(currentDebt, borrowPrice, borrowDecimals)
+    if (debtValue == 0) then MAX_HEALTH
+    else mulDivDown(collValue, liqThresholdBps, debtValue)
+  }
+}
+
+# ─── Access Control ──────────────────────────────────────────────────────────
+
+func requireAdmin(caller: Address) = {
+  let admin = getStrOr(keyAdmin(), "")
+  if (admin == "") then throw("No admin configured")
+  else if (toBase58String(caller.bytes) != admin) then throw("Only admin")
+  else true
+}
+
+func requireAdminOrGuardian(caller: Address) = {
+  let admin = getStrOr(keyAdmin(), "")
+  let guardian = getStrOr(keyGuardian(), "")
+  let callerStr = toBase58String(caller.bytes)
+  if (callerStr != admin && callerStr != guardian) then throw("Only admin or guardian")
+  else true
+}
+
+func requireOracleFeeder(caller: Address) = {
+  let feeder = getStrOr(keyOracleFeeder(), "")
+  if (feeder == "" || toBase58String(caller.bytes) != feeder) then throw("Only oracle feeder")
+  else true
+}
+
+func requireMarketActive(mId: String) = {
+  let active = getBoolOr(keyMarketActive(mId), false)
+  let paused = getBoolOr(keyMarketPaused(mId), false)
+  let pausedAll = getBoolOr(keyPausedAll(), false)
+  if (!active) then throw("Market not active: " + mId)
+  else if (paused || pausedAll) then throw("Market paused: " + mId)
+  else true
+}
+
+func requireMarketExists(mId: String) = {
+  let active = getBoolOr(keyMarketActive(mId), false)
+  if (!active) then throw("Market does not exist: " + mId)
+  else true
+}
+
+# ─── Asset Handling ──────────────────────────────────────────────────────────
+
+# Resolve asset ID from payment or string key
+# "WAVES" or "" means native DCC token
+func assetIdFromStr(s: String) = {
+  if (s == "WAVES" || s == "") then unit
+  else fromBase58String(s)
+}
+
+func assetIdToStr(a: ByteVector|Unit) = {
+  match a {
+    case bv: ByteVector => toBase58String(bv)
+    case _ => "WAVES"
+  }
+}
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# CALLABLE FUNCTIONS
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# ─── Initialize ──────────────────────────────────────────────────────────────
+
+@Callable(i)
+func initialize(adminAddr: String, oracleFeeder: String) = {
+  let existing = getStrOr(keyAdmin(), "")
+  if (existing != "") then throw("Already initialized")
+  else {
+    [
+      StringEntry(keyAdmin(), adminAddr),
+      StringEntry(keyOracleFeeder(), oracleFeeder),
+      IntegerEntry(keyVersion(), VERSION),
+      BooleanEntry(keyPausedAll(), false)
+    ]
+  }
+}
+
+# ─── Deposit ─────────────────────────────────────────────────────────────────
+
+@Callable(i)
+func deposit(marketId: String) = {
+  strict checks = requireMarketActive(marketId)
+
+  # Validate payment
+  if (size(i.payments) != 1) then throw("Exactly one payment required")
+  else {
+    let pmt = i.payments[0]
+    let pmtAssetStr = assetIdToStr(pmt.assetId)
+    let expectedAsset = getStrOr(keyMarketCollateralAsset(marketId), "")
+
+    if (pmtAssetStr != expectedAsset) then throw("Wrong collateral asset for market " + marketId)
+    else if (pmt.amount <= 0) then throw("Deposit amount must be positive")
+    else {
+      # Accrue interest first
+      let (newBI, newTB, newRes, newTime) = accrueInterest(marketId)
+
+      let user = toBase58String(i.caller.bytes)
+      let currentSupplied = getIntOr(keyPositionSupplied(marketId, user), 0)
+      let totalSupplied = getIntOr(keyTotalSupplied(marketId), 0)
+      let supplyCap = getIntOr(keyMarketSupplyCap(marketId), 0)
+
+      let newUserSupplied = currentSupplied + pmt.amount
+      let newTotalSupplied = totalSupplied + pmt.amount
+
+      # Check supply cap (0 = no cap)
+      if (supplyCap > 0 && newTotalSupplied > supplyCap) then throw("Supply cap exceeded")
+      else {
+        # Auto-enable collateral on first deposit
+        let collEnabled = getBoolOr(keyPositionCollateralEnabled(marketId, user), false)
+        let enableCollateral = if (currentSupplied == 0 && !collEnabled) then true else collEnabled
+
+        [
+          IntegerEntry(keyPositionSupplied(marketId, user), newUserSupplied),
+          IntegerEntry(keyTotalSupplied(marketId), newTotalSupplied),
+          BooleanEntry(keyPositionCollateralEnabled(marketId, user), enableCollateral),
+          IntegerEntry(keyBorrowIndex(marketId), newBI),
+          IntegerEntry(keyTotalBorrowed(marketId), newTB),
+          IntegerEntry(keyTotalReserves(marketId), newRes),
+          IntegerEntry(keyLastAccrualTime(marketId), newTime)
+        ]
+      }
+    }
+  }
+}
+
+# ─── Withdraw ────────────────────────────────────────────────────────────────
+
+@Callable(i)
+func withdraw(marketId: String, amount: Int) = {
+  strict checks = requireMarketActive(marketId)
+
+  if (amount <= 0) then throw("Withdraw amount must be positive")
+  else {
+    # Accrue interest first
+    let (newBI, newTB, newRes, newTime) = accrueInterest(marketId)
+
+    let user = toBase58String(i.caller.bytes)
+    let currentSupplied = getIntOr(keyPositionSupplied(marketId, user), 0)
+
+    if (amount > currentSupplied) then throw("Insufficient collateral")
+    else {
+      let newUserSupplied = currentSupplied - amount
+      let totalSupplied = getIntOr(keyTotalSupplied(marketId), 0)
+      let newTotalSupplied = totalSupplied - amount
+
+      # Health check: if user has borrows, ensure health factor >= BPS_BASE after withdrawal
+      let borrowShares = getIntOr(keyPositionBorrowShares(marketId, user), 0)
+
+      if (borrowShares > 0) then {
+        let currentDebt = calcCurrentDebt(borrowShares, newBI)
+        let collateralAsset = getStrOr(keyMarketCollateralAsset(marketId), "")
+        let borrowAsset = getStrOr(keyMarketBorrowAsset(marketId), "")
+        let collPrice = getPrice(collateralAsset)
+        let borrowPrice = getPrice(borrowAsset)
+        let collDecimals = getIntOr(keyMarketCollateralDecimals(marketId), 8)
+        let borrowDecimals = getIntOr(keyMarketBorrowDecimals(marketId), 8)
+        let liqThreshold = getIntOr(keyMarketLiqThreshold(marketId), 8000)
+        let collEnabled = getBoolOr(keyPositionCollateralEnabled(marketId, user), false)
+
+        let hf = calcHealthFactor(newUserSupplied, collEnabled, currentDebt, collPrice, borrowPrice, collDecimals, borrowDecimals, liqThreshold)
+        if (hf < BPS_BASE) then throw("Withdrawal would make position unhealthy (HF: " + toString(hf) + ")")
+        else {
+          let assetToSend = assetIdFromStr(getStrOr(keyMarketCollateralAsset(marketId), ""))
+          [
+            IntegerEntry(keyPositionSupplied(marketId, user), newUserSupplied),
+            IntegerEntry(keyTotalSupplied(marketId), newTotalSupplied),
+            IntegerEntry(keyBorrowIndex(marketId), newBI),
+            IntegerEntry(keyTotalBorrowed(marketId), newTB),
+            IntegerEntry(keyTotalReserves(marketId), newRes),
+            IntegerEntry(keyLastAccrualTime(marketId), newTime),
+            ScriptTransfer(i.caller, amount, assetToSend)
+          ]
+        }
+      } else {
+        # No borrows — withdraw freely
+        let assetToSend = assetIdFromStr(getStrOr(keyMarketCollateralAsset(marketId), ""))
+        [
+          IntegerEntry(keyPositionSupplied(marketId, user), newUserSupplied),
+          IntegerEntry(keyTotalSupplied(marketId), newTotalSupplied),
+          IntegerEntry(keyBorrowIndex(marketId), newBI),
+          IntegerEntry(keyTotalBorrowed(marketId), newTB),
+          IntegerEntry(keyTotalReserves(marketId), newRes),
+          IntegerEntry(keyLastAccrualTime(marketId), newTime),
+          ScriptTransfer(i.caller, amount, assetToSend)
+        ]
+      }
+    }
+  }
+}
+
+# ─── Borrow ──────────────────────────────────────────────────────────────────
+
+@Callable(i)
+func borrow(marketId: String, amount: Int) = {
+  strict checks = requireMarketActive(marketId)
+
+  if (amount <= 0) then throw("Borrow amount must be positive")
+  else {
+    # Accrue interest first
+    let (newBI, newTB, newRes, newTime) = accrueInterest(marketId)
+
+    let user = toBase58String(i.caller.bytes)
+    let supplied = getIntOr(keyPositionSupplied(marketId, user), 0)
+    let collEnabled = getBoolOr(keyPositionCollateralEnabled(marketId, user), false)
+
+    if (supplied == 0 || !collEnabled) then throw("No collateral deposited or collateral disabled")
+    else {
+      # Check borrow cap
+      let borrowCap = getIntOr(keyMarketBorrowCap(marketId), 0)
+      let totalBorrowShares = getIntOr(keyTotalBorrowShares(marketId), 0)
+      let newTotalBorrowed = newTB + amount
+
+      if (borrowCap > 0 && newTotalBorrowed > borrowCap) then throw("Borrow cap exceeded")
+      else {
+        # Convert borrow amount to shares
+        let newShares = debtToShares(amount, newBI)
+        if (newShares == 0) then throw("Borrow amount too small")
+        else {
+          let existingShares = getIntOr(keyPositionBorrowShares(marketId, user), 0)
+          let newUserShares = existingShares + newShares
+          let newTotalShares = totalBorrowShares + newShares
+
+          # Total debt after new borrow
+          let totalUserDebt = calcCurrentDebt(newUserShares, newBI)
+
+          # Health check
+          let collateralAsset = getStrOr(keyMarketCollateralAsset(marketId), "")
+          let borrowAsset = getStrOr(keyMarketBorrowAsset(marketId), "")
+          let collPrice = getPrice(collateralAsset)
+          let borrowPrice = getPrice(borrowAsset)
+          let collDecimals = getIntOr(keyMarketCollateralDecimals(marketId), 8)
+          let borrowDecimals = getIntOr(keyMarketBorrowDecimals(marketId), 8)
+          let maxLtv = getIntOr(keyMarketMaxLtv(marketId), 7000)
+
+          # Use maxLTV (not liquidation threshold) for new borrows
+          let hf = calcHealthFactor(supplied, collEnabled, totalUserDebt, collPrice, borrowPrice, collDecimals, borrowDecimals, maxLtv)
+          if (hf < BPS_BASE) then throw("Borrow exceeds max LTV (HF: " + toString(hf) + ")")
+          else {
+            # Check contract has enough liquidity
+            let borrowAssetId = assetIdFromStr(borrowAsset)
+            let contractBalance = match borrowAssetId {
+              case bv: ByteVector => assetBalance(this, bv)
+              case _ => wavesBalance(this).available
+            }
+            if (contractBalance < amount) then throw("Insufficient liquidity in pool")
+            else {
+              [
+                IntegerEntry(keyPositionBorrowShares(marketId, user), newUserShares),
+                IntegerEntry(keyTotalBorrowShares(marketId), newTotalShares),
+                IntegerEntry(keyTotalBorrowed(marketId), newTotalBorrowed),
+                IntegerEntry(keyBorrowIndex(marketId), newBI),
+                IntegerEntry(keyTotalReserves(marketId), newRes),
+                IntegerEntry(keyLastAccrualTime(marketId), newTime),
+                ScriptTransfer(i.caller, amount, borrowAssetId)
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+# ─── Repay ───────────────────────────────────────────────────────────────────
+
+@Callable(i)
+func repay(marketId: String) = {
+  strict checks = requireMarketExists(marketId)  # Allow repay even when paused
+
+  if (size(i.payments) != 1) then throw("Exactly one payment required")
+  else {
+    let pmt = i.payments[0]
+    let pmtAssetStr = assetIdToStr(pmt.assetId)
+    let expectedAsset = getStrOr(keyMarketBorrowAsset(marketId), "")
+
+    if (pmtAssetStr != expectedAsset) then throw("Wrong borrow asset for market " + marketId)
+    else if (pmt.amount <= 0) then throw("Repay amount must be positive")
+    else {
+      # Accrue interest first
+      let (newBI, newTB, newRes, newTime) = accrueInterest(marketId)
+
+      let user = toBase58String(i.caller.bytes)
+      let borrowShares = getIntOr(keyPositionBorrowShares(marketId, user), 0)
+
+      if (borrowShares == 0) then throw("No active borrow")
+      else {
+        let currentDebt = calcCurrentDebt(borrowShares, newBI)
+        let totalBorrowShares = getIntOr(keyTotalBorrowShares(marketId), 0)
+
+        # Determine actual repay amount (cap at current debt)
+        let actualRepay = if (pmt.amount >= currentDebt) then currentDebt else pmt.amount
+        let refund = pmt.amount - actualRepay
+
+        # Convert repay to shares to burn
+        let sharesToBurn = if (actualRepay >= currentDebt) then {
+          # Full repay — burn all shares to avoid dust
+          borrowShares
+        } else {
+          # Partial repay
+          debtToShares(actualRepay, newBI)
+        }
+
+        let newUserShares = borrowShares - sharesToBurn
+        let newTotalShares = totalBorrowShares - sharesToBurn
+        let newTotalBorrowed2 = if (newTB >= actualRepay) then newTB - actualRepay else 0
+
+        let refundActions = if (refund > 0) then {
+          [ScriptTransfer(i.caller, refund, pmt.assetId)]
+        } else {
+          []
+        }
+
+        [
+          IntegerEntry(keyPositionBorrowShares(marketId, user), newUserShares),
+          IntegerEntry(keyTotalBorrowShares(marketId), newTotalShares),
+          IntegerEntry(keyTotalBorrowed(marketId), newTotalBorrowed2),
+          IntegerEntry(keyBorrowIndex(marketId), newBI),
+          IntegerEntry(keyTotalReserves(marketId), newRes),
+          IntegerEntry(keyLastAccrualTime(marketId), newTime)
+        ] ++ refundActions
+      }
+    }
+  }
+}
+
+# ─── Liquidate ───────────────────────────────────────────────────────────────
+
+@Callable(i)
+func liquidate(marketId: String, borrower: String) = {
+  strict checks = requireMarketActive(marketId)
+
+  if (size(i.payments) != 1) then throw("Exactly one payment required")
+  else {
+    let pmt = i.payments[0]
+    let pmtAssetStr = assetIdToStr(pmt.assetId)
+    let expectedAsset = getStrOr(keyMarketBorrowAsset(marketId), "")
+
+    if (pmtAssetStr != expectedAsset) then throw("Wrong asset for repayment")
+    else if (pmt.amount <= 0) then throw("Repay amount must be positive")
+    else {
+      # Accrue interest
+      let (newBI, newTB, newRes, newTime) = accrueInterest(marketId)
+
+      let borrowShares = getIntOr(keyPositionBorrowShares(marketId, borrower), 0)
+      if (borrowShares == 0) then throw("Borrower has no debt")
+      else {
+        let currentDebt = calcCurrentDebt(borrowShares, newBI)
+        let supplied = getIntOr(keyPositionSupplied(marketId, borrower), 0)
+        let collEnabled = getBoolOr(keyPositionCollateralEnabled(marketId, borrower), true)
+
+        let collateralAsset = getStrOr(keyMarketCollateralAsset(marketId), "")
+        let borrowAsset = getStrOr(keyMarketBorrowAsset(marketId), "")
+        let collPrice = getPrice(collateralAsset)
+        let borrowPrice = getPrice(borrowAsset)
+        let collDecimals = getIntOr(keyMarketCollateralDecimals(marketId), 8)
+        let borrowDecimals = getIntOr(keyMarketBorrowDecimals(marketId), 8)
+        let liqThreshold = getIntOr(keyMarketLiqThreshold(marketId), 8000)
+
+        # Check that position is actually liquidatable
+        let hfBefore = calcHealthFactor(supplied, collEnabled, currentDebt, collPrice, borrowPrice, collDecimals, borrowDecimals, liqThreshold)
+        if (hfBefore >= BPS_BASE) then throw("Position is healthy (HF: " + toString(hfBefore) + ")")
+        else {
+          let closeFactor = getIntOr(keyMarketCloseFactor(marketId), 5000)
+          let liqBonus = getIntOr(keyMarketLiqBonus(marketId), 500)
+
+          # Max repayable per close factor
+          let maxRepay = bpsMulDown(currentDebt, closeFactor)
+
+          # Check if remaining would be dust → force full close
+          let remainingDebt = currentDebt - maxRepay
+          let (actualMaxRepay, isFullClose) = if (remainingDebt < MIN_DUST_AMOUNT) then {
+            (currentDebt, true)
+          } else {
+            (maxRepay, false)
+          }
+
+          # Cap at what liquidator actually sent
+          let actualRepay = if (pmt.amount > actualMaxRepay) then actualMaxRepay else pmt.amount
+
+          # Calculate collateral to seize
+          let borrowDecimalsFactor = pow(10, 0, borrowDecimals, 0, 0, DOWN)
+          let debtValueRepaid = mulDivDown(actualRepay, borrowPrice, borrowDecimalsFactor)
+
+          let collDecimalsFactor = pow(10, 0, collDecimals, 0, 0, DOWN)
+          # collateralSeized = debtValueRepaid * (BPS_BASE + bonus) * collDecimalsFactor / (collPrice * BPS_BASE)
+          let collateralSeized = mulDivDown(
+            debtValueRepaid * (BPS_BASE + liqBonus),
+            collDecimalsFactor,
+            collPrice * BPS_BASE
+          )
+
+          # Cap at available collateral
+          let actualCollSeized = if (collateralSeized > supplied) then supplied else collateralSeized
+
+          # Update shares
+          let sharesToBurn = if (actualRepay >= currentDebt) then {
+            borrowShares
+          } else {
+            debtToShares(actualRepay, newBI)
+          }
+
+          let totalBorrowShares = getIntOr(keyTotalBorrowShares(marketId), 0)
+          let totalSupplied = getIntOr(keyTotalSupplied(marketId), 0)
+
+          let newBorrowerShares = borrowShares - sharesToBurn
+          let newBorrowerSupplied = supplied - actualCollSeized
+          let newTotalShares = totalBorrowShares - sharesToBurn
+          let newTotalSupplied = totalSupplied - actualCollSeized
+          let newTotalBorrowed2 = if (newTB >= actualRepay) then newTB - actualRepay else 0
+
+          # Refund excess payment
+          let refund = pmt.amount - actualRepay
+          let refundActions = if (refund > 0) then {
+            [ScriptTransfer(i.caller, refund, pmt.assetId)]
+          } else {
+            []
+          }
+
+          # Send collateral to liquidator
+          let collAssetId = assetIdFromStr(collateralAsset)
+
+          # SECURITY: Verify health factor improves or position fully closes
+          let hfAfter = if (newBorrowerShares == 0) then MAX_HEALTH
+          else {
+            let debtAfter = calcCurrentDebt(newBorrowerShares, newBI)
+            calcHealthFactor(newBorrowerSupplied, collEnabled, debtAfter, collPrice, borrowPrice, collDecimals, borrowDecimals, liqThreshold)
+          }
+          if (hfAfter < hfBefore && hfAfter != MAX_HEALTH) then throw("Liquidation must improve health factor")
+          else {
+            [
+              IntegerEntry(keyPositionBorrowShares(marketId, borrower), newBorrowerShares),
+              IntegerEntry(keyPositionSupplied(marketId, borrower), newBorrowerSupplied),
+              IntegerEntry(keyTotalBorrowShares(marketId), newTotalShares),
+              IntegerEntry(keyTotalSupplied(marketId), newTotalSupplied),
+              IntegerEntry(keyTotalBorrowed(marketId), newTotalBorrowed2),
+              IntegerEntry(keyBorrowIndex(marketId), newBI),
+              IntegerEntry(keyTotalReserves(marketId), newRes),
+              IntegerEntry(keyLastAccrualTime(marketId), newTime),
+              ScriptTransfer(i.caller, actualCollSeized, collAssetId)
+            ] ++ refundActions
+          }
+        }
+      }
+    }
+  }
+}
+
+# ─── Oracle: Update Price ────────────────────────────────────────────────────
+
+@Callable(i)
+func updatePrice(assetId: String, price: Int) = {
+  strict checks = requireOracleFeeder(i.caller)
+
+  if (price <= 0) then throw("Price must be positive")
+  else {
+    let currentTime = lastBlock.timestamp / 1000
+    [
+      IntegerEntry(keyOraclePrice(assetId), price),
+      IntegerEntry(keyOracleTimestamp(assetId), currentTime)
+    ]
+  }
+}
+
+# ─── Admin: Add Market ───────────────────────────────────────────────────────
+
+@Callable(i)
+func addMarket(
+  marketId: String,
+  collateralAsset: String,
+  borrowAsset: String,
+  collateralDecimals: Int,
+  borrowDecimals: Int,
+  maxLtvBps: Int,
+  liquidationThresholdBps: Int,
+  liquidationBonusBps: Int,
+  closeFactorBps: Int,
+  reserveFactorBps: Int,
+  supplyCap: Int,
+  borrowCap: Int,
+  baseRateBps: Int,
+  kinkBps: Int,
+  slope1Bps: Int,
+  slope2Bps: Int
+) = {
+  strict checks = requireAdmin(i.caller)
+
+  let existing = getBoolOr(keyMarketActive(marketId), false)
+  if (existing) then throw("Market already exists: " + marketId)
+  else if (maxLtvBps >= liquidationThresholdBps) then throw("maxLTV must be < liquidation threshold")
+  else if (liquidationThresholdBps > BPS_BASE) then throw("Liquidation threshold must be <= 100%")
+  else if (closeFactorBps > BPS_BASE || closeFactorBps == 0) then throw("Invalid close factor")
+  else if (reserveFactorBps > BPS_BASE) then throw("Reserve factor must be <= 100%")
+  else if (kinkBps > BPS_BASE) then throw("Kink must be <= 100%")
+  else {
+    let currentTime = lastBlock.timestamp / 1000
+    [
+      # Asset config
+      StringEntry(keyMarketCollateralAsset(marketId), collateralAsset),
+      StringEntry(keyMarketBorrowAsset(marketId), borrowAsset),
+      IntegerEntry(keyMarketCollateralDecimals(marketId), collateralDecimals),
+      IntegerEntry(keyMarketBorrowDecimals(marketId), borrowDecimals),
+
+      # Risk params
+      IntegerEntry(keyMarketMaxLtv(marketId), maxLtvBps),
+      IntegerEntry(keyMarketLiqThreshold(marketId), liquidationThresholdBps),
+      IntegerEntry(keyMarketLiqBonus(marketId), liquidationBonusBps),
+      IntegerEntry(keyMarketCloseFactor(marketId), closeFactorBps),
+      IntegerEntry(keyMarketReserveFactor(marketId), reserveFactorBps),
+
+      # Caps
+      IntegerEntry(keyMarketSupplyCap(marketId), supplyCap),
+      IntegerEntry(keyMarketBorrowCap(marketId), borrowCap),
+
+      # Interest rate model
+      IntegerEntry(keyMarketBaseRate(marketId), baseRateBps),
+      IntegerEntry(keyMarketKink(marketId), kinkBps),
+      IntegerEntry(keyMarketSlope1(marketId), slope1Bps),
+      IntegerEntry(keyMarketSlope2(marketId), slope2Bps),
+
+      # Initial state
+      IntegerEntry(keyTotalSupplied(marketId), 0),
+      IntegerEntry(keyTotalBorrowed(marketId), 0),
+      IntegerEntry(keyTotalBorrowShares(marketId), 0),
+      IntegerEntry(keyBorrowIndex(marketId), INDEX_PRECISION),
+      IntegerEntry(keyLastAccrualTime(marketId), currentTime),
+      IntegerEntry(keyTotalReserves(marketId), 0),
+
+      # Market status
+      BooleanEntry(keyMarketActive(marketId), true),
+      BooleanEntry(keyMarketPaused(marketId), false)
+    ]
+  }
+}
+
+# ─── Admin: Update Market Config ─────────────────────────────────────────────
+
+@Callable(i)
+func updateMarketConfig(
+  marketId: String,
+  maxLtvBps: Int,
+  liquidationThresholdBps: Int,
+  liquidationBonusBps: Int,
+  closeFactorBps: Int,
+  reserveFactorBps: Int,
+  supplyCap: Int,
+  borrowCap: Int
+) = {
+  strict checks = requireAdmin(i.caller)
+  strict mExists = requireMarketExists(marketId)
+
+  if (maxLtvBps >= liquidationThresholdBps) then throw("maxLTV must be < liquidation threshold")
+  else if (liquidationThresholdBps > BPS_BASE) then throw("Liquidation threshold must be <= 100%")
+  else if (closeFactorBps > BPS_BASE || closeFactorBps == 0) then throw("Invalid close factor")
+  else if (reserveFactorBps > BPS_BASE) then throw("Reserve factor must be <= 100%")
+  else {
+    [
+      IntegerEntry(keyMarketMaxLtv(marketId), maxLtvBps),
+      IntegerEntry(keyMarketLiqThreshold(marketId), liquidationThresholdBps),
+      IntegerEntry(keyMarketLiqBonus(marketId), liquidationBonusBps),
+      IntegerEntry(keyMarketCloseFactor(marketId), closeFactorBps),
+      IntegerEntry(keyMarketReserveFactor(marketId), reserveFactorBps),
+      IntegerEntry(keyMarketSupplyCap(marketId), supplyCap),
+      IntegerEntry(keyMarketBorrowCap(marketId), borrowCap)
+    ]
+  }
+}
+
+# ─── Admin: Update Interest Rate Model ───────────────────────────────────────
+
+@Callable(i)
+func updateRateModel(
+  marketId: String,
+  baseRateBps: Int,
+  kinkBps: Int,
+  slope1Bps: Int,
+  slope2Bps: Int
+) = {
+  strict checks = requireAdmin(i.caller)
+  strict mExists = requireMarketExists(marketId)
+
+  if (kinkBps > BPS_BASE) then throw("Kink must be <= 100%")
+  else {
+    # Accrue with old model first
+    let (newBI, newTB, newRes, newTime) = accrueInterest(marketId)
+
+    [
+      IntegerEntry(keyMarketBaseRate(marketId), baseRateBps),
+      IntegerEntry(keyMarketKink(marketId), kinkBps),
+      IntegerEntry(keyMarketSlope1(marketId), slope1Bps),
+      IntegerEntry(keyMarketSlope2(marketId), slope2Bps),
+      IntegerEntry(keyBorrowIndex(marketId), newBI),
+      IntegerEntry(keyTotalBorrowed(marketId), newTB),
+      IntegerEntry(keyTotalReserves(marketId), newRes),
+      IntegerEntry(keyLastAccrualTime(marketId), newTime)
+    ]
+  }
+}
+
+# ─── Pause / Unpause ─────────────────────────────────────────────────────────
+
+@Callable(i)
+func pauseMarket(marketId: String) = {
+  strict checks = requireAdminOrGuardian(i.caller)
+  strict mExists = requireMarketExists(marketId)
+
+  [BooleanEntry(keyMarketPaused(marketId), true)]
+}
+
+@Callable(i)
+func unpauseMarket(marketId: String) = {
+  strict checks = requireAdmin(i.caller)
+  strict mExists = requireMarketExists(marketId)
+
+  [BooleanEntry(keyMarketPaused(marketId), false)]
+}
+
+@Callable(i)
+func pauseAll() = {
+  strict checks = requireAdminOrGuardian(i.caller)
+  [BooleanEntry(keyPausedAll(), true)]
+}
+
+@Callable(i)
+func unpauseAll() = {
+  strict checks = requireAdmin(i.caller)
+  [BooleanEntry(keyPausedAll(), false)]
+}
+
+# ─── Role Management ─────────────────────────────────────────────────────────
+
+@Callable(i)
+func transferAdmin(newAdmin: String) = {
+  strict checks = requireAdmin(i.caller)
+  [StringEntry(keyPendingAdmin(), newAdmin)]
+}
+
+@Callable(i)
+func acceptAdmin() = {
+  let pending = getStrOr(keyPendingAdmin(), "")
+  let callerStr = toBase58String(i.caller.bytes)
+  if (pending == "" || callerStr != pending) then throw("Not pending admin")
+  else {
+    [
+      StringEntry(keyAdmin(), callerStr),
+      StringEntry(keyPendingAdmin(), "")
+    ]
+  }
+}
+
+@Callable(i)
+func setGuardian(guardianAddr: String) = {
+  strict checks = requireAdmin(i.caller)
+  [StringEntry(keyGuardian(), guardianAddr)]
+}
+
+@Callable(i)
+func setOracleFeeder(feederAddr: String) = {
+  strict checks = requireAdmin(i.caller)
+  [StringEntry(keyOracleFeeder(), feederAddr)]
+}
+
+@Callable(i)
+func setOracleMaxStaleness(assetId: String, maxStaleness: Int) = {
+  strict checks = requireAdmin(i.caller)
+  if (maxStaleness <= 0) then throw("Max staleness must be positive")
+  else {
+    [IntegerEntry(keyOracleMaxStaleness(assetId), maxStaleness)]
+  }
+}
+
+# ─── View: Enable/Disable Collateral ─────────────────────────────────────────
+
+@Callable(i)
+func setCollateralEnabled(marketId: String, enabled: Boolean) = {
+  strict mExists = requireMarketExists(marketId)
+
+  let user = toBase58String(i.caller.bytes)
+
+  # If disabling, check health factor
+  if (!enabled) then {
+    let borrowShares = getIntOr(keyPositionBorrowShares(marketId, user), 0)
+    if (borrowShares > 0) then throw("Cannot disable collateral while borrowing")
+    else {
+      [BooleanEntry(keyPositionCollateralEnabled(marketId, user), false)]
+    }
+  } else {
+    [BooleanEntry(keyPositionCollateralEnabled(marketId, user), true)]
+  }
+}
+
+# ─── Admin: Withdraw Reserves ────────────────────────────────────────────────
+
+@Callable(i)
+func withdrawReserves(marketId: String, amount: Int, recipient: String) = {
+  strict checks = requireAdmin(i.caller)
+  strict mExists = requireMarketExists(marketId)
+
+  if (amount <= 0) then throw("Amount must be positive")
+  else {
+    # Accrue first
+    let (newBI, newTB, newRes, newTime) = accrueInterest(marketId)
+
+    if (amount > newRes) then throw("Insufficient reserves (available: " + toString(newRes) + ")")
+    else {
+      let borrowAsset = getStrOr(keyMarketBorrowAsset(marketId), "")
+      let assetId = assetIdFromStr(borrowAsset)
+      let recipientAddr = addressFromStringValue(recipient)
+
+      [
+        IntegerEntry(keyTotalReserves(marketId), newRes - amount),
+        IntegerEntry(keyBorrowIndex(marketId), newBI),
+        IntegerEntry(keyTotalBorrowed(marketId), newTB),
+        IntegerEntry(keyLastAccrualTime(marketId), newTime),
+        ScriptTransfer(recipientAddr, amount, assetId)
+      ]
+    }
+  }
+}

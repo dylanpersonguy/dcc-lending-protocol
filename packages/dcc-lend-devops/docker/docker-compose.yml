@@ -1,0 +1,100 @@
+# Docker Compose — DCC Lending Protocol
+#
+# Services:
+#   - postgres: PostgreSQL database for the indexer
+#   - indexer:  Block ingestion + REST API
+#   - oracle:   Oracle price publisher
+#   - liquidator: Liquidation bot
+#   - web:      Frontend served by nginx
+
+services:
+  # ---------- Database ----------
+  postgres:
+    image: postgres:16-alpine
+    container_name: dcc-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dcc_lend
+      POSTGRES_USER: dcc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dcc_local_dev}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dcc"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ---------- Indexer + API ----------
+  indexer:
+    build:
+      context: ../../
+      dockerfile: packages/dcc-lend-devops/docker/Dockerfile.indexer
+    container_name: dcc-indexer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_URL: ${NODE_URL:-https://nodes-testnet.wavesnodes.com}
+      CONTRACT_ADDRESS: ${CONTRACT_ADDRESS}
+      DATABASE_URL: postgresql://dcc:${POSTGRES_PASSWORD:-dcc_local_dev}@postgres:5432/dcc_lend
+      MARKET_IDS: ${MARKET_IDS}
+      API_PORT: "3100"
+      POLL_INTERVAL_MS: "5000"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "3100:3100"
+
+  # ---------- Oracle Publisher ----------
+  oracle:
+    build:
+      context: ../../
+      dockerfile: packages/dcc-lend-devops/docker/Dockerfile.oracle
+    container_name: dcc-oracle
+    restart: unless-stopped
+    environment:
+      NODE_URL: ${NODE_URL:-https://nodes-testnet.wavesnodes.com}
+      CONTRACT_ADDRESS: ${CONTRACT_ADDRESS}
+      ORACLE_SEED: ${ORACLE_SEED}
+      CHAIN_ID: ${CHAIN_ID:-T}
+      ASSET_CONFIGS: ${ASSET_CONFIGS}
+      POLL_INTERVAL_MS: "15000"
+      DEVIATION_THRESHOLD_BPS: "100"
+      MAX_STALENESS_SEC: "3600"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+
+  # ---------- Liquidator Bot ----------
+  liquidator:
+    build:
+      context: ../../
+      dockerfile: packages/dcc-lend-devops/docker/Dockerfile.liquidator
+    container_name: dcc-liquidator
+    restart: unless-stopped
+    environment:
+      NODE_URL: ${NODE_URL:-https://nodes-testnet.wavesnodes.com}
+      CONTRACT_ADDRESS: ${CONTRACT_ADDRESS}
+      LIQUIDATOR_SEED: ${LIQUIDATOR_SEED}
+      CHAIN_ID: ${CHAIN_ID:-T}
+      MARKET_IDS: ${MARKET_IDS}
+      POLL_INTERVAL_MS: "15000"
+      MIN_PROFIT_USD: "1000000"
+      DRY_RUN: ${DRY_RUN:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+
+  # ---------- Frontend ----------
+  web:
+    build:
+      context: ../../
+      dockerfile: packages/dcc-lend-devops/docker/Dockerfile.web
+    container_name: dcc-web
+    restart: unless-stopped
+    depends_on:
+      - indexer
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:

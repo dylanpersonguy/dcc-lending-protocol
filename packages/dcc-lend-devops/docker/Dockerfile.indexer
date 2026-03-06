@@ -1,0 +1,31 @@
+# Dockerfile — Indexer Service
+FROM node:20-alpine AS base
+RUN corepack enable && corepack prepare pnpm@9 --activate
+WORKDIR /app
+
+# Install dependencies
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY packages/dcc-lend-config/package.json packages/dcc-lend-config/
+COPY packages/dcc-lend-sdk/package.json packages/dcc-lend-sdk/
+COPY packages/dcc-lend-indexer/package.json packages/dcc-lend-indexer/
+RUN pnpm install --frozen-lockfile --prod=false
+
+# Copy source
+COPY packages/dcc-lend-config/ packages/dcc-lend-config/
+COPY packages/dcc-lend-sdk/ packages/dcc-lend-sdk/
+COPY packages/dcc-lend-indexer/ packages/dcc-lend-indexer/
+COPY tsconfig.json ./
+
+# Build
+RUN pnpm --filter dcc-lend-config build && \
+    pnpm --filter dcc-lend-sdk build && \
+    pnpm --filter dcc-lend-indexer build
+
+# Production image
+FROM node:20-alpine AS runtime
+RUN corepack enable && corepack prepare pnpm@9 --activate
+WORKDIR /app
+COPY --from=base /app ./
+ENV NODE_ENV=production
+EXPOSE 3100
+CMD ["node", "packages/dcc-lend-indexer/dist/index.js"]
